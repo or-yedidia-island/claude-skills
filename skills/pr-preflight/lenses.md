@@ -36,6 +36,8 @@ a reachable edge case.
 | Regression in untouched callers | the diff changes a shared helper / contract; check every caller outside the diff |
 | Guard line no test pins (mutation) | reviewer deleted `algorithms: ['RS256']`, the `exp` requirement, a double-release guard and a 413 pre-check one by one, and all 155 tests still passed (cloud #38967) |
 | Ordered checks spend a shared budget first | app-wide rate bucket taken before the per-user one and never refunded, so one user over their cap drains the app for everyone (cursor[bot], #38967) |
+| Preflight check narrower than a later command needs | org-policy check requires `run.allowedIngress` to allow `all` and `internal-and-cloud-load-balancing`, but `--cut-off` later sets `--ingress=internal`; that's rejected, so the cut-off and `--destroy` die (itielMaimon, cloud #39450) |
+| Rerun after a partial failure hits a step that's no longer needed and dies | `--force-unlock` releases the lock, then the state push fails; a rerun's force-unlock fails on the missing lock and `set -e` exits before the push it still needs (itielMaimon, cloud #39450) |
 
 Also check: specs that pass only because they mock the exact code path the bug lives in.
 
