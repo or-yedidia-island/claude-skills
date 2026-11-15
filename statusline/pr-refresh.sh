@@ -38,6 +38,7 @@ fi
 GH=$(command -v gh || { [ -x /opt/homebrew/bin/gh ] && echo /opt/homebrew/bin/gh; } || { [ -x /usr/local/bin/gh ] && echo /usr/local/bin/gh; })
 
 F='... on PullRequest{number title state isDraft reviewDecision repository{name} mergeCommit{oid}
+   reviewRequests(first:20){nodes{asCodeOwner requestedReviewer{... on User{login} ... on Team{slug}}}}
    commits(last:1){nodes{commit{statusCheckRollup{state}}}}}'
 q="{"
 for i in "${!urls[@]}"; do q+=" p$i:resource(url:\"${urls[$i]}\"){$F}"; done
@@ -68,5 +69,8 @@ jq --argjson urls "$urls_json" --argjson now "$now" --arg err "$err" --arg resp 
               else {fetched: $now, number: $p.number, title: $p.title, state: $p.state,
                     draft: $p.isDraft, review: $p.reviewDecision, repo: $p.repository.name,
                     merge_sha: ($p.mergeCommit.oid // null),
+                    owners: [$p.reviewRequests.nodes[]? | select(.asCodeOwner)
+                             | .requestedReviewer
+                             | if .slug then .slug elif .login then "user:" + .login else empty end],
                     ci: ($p.commits.nodes[0].commit.statusCheckRollup.state // null)} end))
     end' "$CACHE" > "$tmp" 2>/dev/null && mv -f "$tmp" "$CACHE" || rm -f "$tmp"
