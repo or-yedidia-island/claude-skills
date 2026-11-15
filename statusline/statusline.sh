@@ -366,3 +366,7 @@ line="${line}${SEP}${money}"
 [ -n "$note_seg" ] && line="${line}${SEP}${note_seg}"
 
 printf '%b\n' "$line"
+
+# Second line: PRs this session tracks (pr-track.sh); absent when there are none.
+pr_line=$(bash "$(dirname "${BASH_SOURCE[0]}")/pr-segment.sh" "$session_id" 2>/dev/null)
+[ -n "$pr_line" ] && printf '%s\n' "$pr_line"
