@@ -22,11 +22,16 @@ cache='{}'
 [ -s "$CACHE" ] && cache=$(cat "$CACHE" 2>/dev/null)
 
 # One row per tracked PR: url, repo, display name, state, draft, review, ci, age.
-rows=$(jq -Rr --argjson now "$now" --arg cache "$cache" '
+emoji_map="$HERE/code-owner-emojis.tsv"
+[ -r "$emoji_map" ] || emoji_map=/dev/null
+rows=$(jq -Rr --argjson now "$now" --arg cache "$cache" --rawfile emo "$emoji_map" \
+          --arg osc8 "${STATUSLINE_PR_OSC8:-1}" '
   ($cache | fromjson? // {}) as $c
+  | ($emo | split("\n") | map(select(startswith("#") | not) | split("\t") | select(length == 2)
+      | {(.[0]): .[1]}) | add // {}) as $emoji
   | split("\t") | select(.[0] != "") | .[0] as $u | (.[1] // "") as $label
   | ($c[$u] // {}) as $p
-  | ($u | capture("github\\.com/[^/]+/(?<repo>[^/]+)/pull/(?<n>[0-9]+)")) as $m
+  | ($u | capture("github\\.com/(?<org>[^/]+)/(?<repo>[^/]+)/pull/(?<n>[0-9]+)")) as $m
   | def clean: gsub("[[:cntrl:]]"; "");
     (if $label != "" then $label
      elif ($p.title // "") != "" then ($p.title | if length > 24 then .[0:23] + "…" else . end)
@@ -34,7 +39,16 @@ rows=$(jq -Rr --argjson now "$now" --arg cache "$cache" '
   | [$u, $m.repo, $name, ($p.state // "-"), ($p.draft // false | tostring),
      ($p.review // "-"), ($p.ci // "-"), (if $p.fetched then $now - $p.fetched else -1 end),
      (if $p.missing then "1" else "0" end),
-     ($p.merge_sha // "" | if test("^[0-9a-f]{40}$") then . else "-" end)]
+     ($p.merge_sha // "" | if test("^[0-9a-f]{40}$") then . else "-" end),
+     # Each owner: island emoji + short team name, linked to its GitHub team/user page.
+     ([$p.owners[]? | clean | select(test("^(user:)?[A-Za-z0-9_.-]+$"))
+       | (if startswith("user:") then ltrimstr("user:") else . end) as $id
+       | (if startswith("user:") then "https://github.com/\($id)"
+          else "https://github.com/orgs/\($m.org)/teams/\($id)" end) as $href
+       | ($id | sub("^rnd-"; "") | sub("-island$"; "")) as $short
+       | (if $emoji[$id] then $emoji[$id] + $short else "@" + $short end)
+       | if $osc8 == "0" then . else "\u001b]8;;\($href)\u001b\\\(.)\u001b]8;;\u001b\\" end]
+      | if length > 3 then .[0:3] + ["+\(length - 3)"] else . end | join(" ") | if . == "" then "-" else . end)]
   | map(tostring) | join("\u001f")' "$reg" 2>/dev/null)
 [ -n "$rows" ] || exit 0
 
@@ -44,7 +58,7 @@ link() {
 }
 
 out=""; stale_urls=(); unknown=0
-while IFS=$'\x1f' read -r url repo name state draft review ci age missing merge_sha; do
+while IFS=$'\x1f' read -r url repo name state draft review ci age missing merge_sha owners; do
   { [ "$age" -lt 0 ] || [ "$age" -ge "$TTL" ]; } && stale_urls+=("$url")
   marks=""
   if [ "$missing" = "1" ]; then marks="${GRAY}?${RESET}"
@@ -64,6 +78,7 @@ while IFS=$'\x1f' read -r url repo name state draft review ci age missing merge_
       FAILURE|ERROR)    marks+="${RED}●${RESET}" ;;
       PENDING|EXPECTED) marks+="${YELLOW}●${RESET}" ;;
     esac
+    [ "$draft" != "true" ] && [ "$review" != "APPROVED" ] && [ "$owners" != "-" ] && marks+=" ${YELLOW}${owners}${RESET}"
   fi
   if [ "$state" = "MERGED" ] && [ "$merge_sha" != "-" ] && [[ "$ROLLOUT_REPOS" == *" $repo "* ]]; then
     marks+=" $(link "$ROLLOUT_URL$merge_sha" "🚀")"

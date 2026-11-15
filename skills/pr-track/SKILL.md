@@ -29,6 +29,9 @@ until removed.
 
 Icons: review ✓ approved · ✗ changes requested · ◌ review required (yellow) / none (gray) ·
 ✎ draft · ◆ merged · ⊘ closed. CI dot: green pass · red fail · yellow pending.
+Pending code owners (open, non-draft, not yet approved) follow the icons as island emoji + short
+team name, e.g. `👤admin-infra` (`@name` when the team has no emoji; max 3, then `+N`). Each links
+to its GitHub team page. Emoji map: `statusline/code-owner-emojis.tsv` (Confluence RD "Islands").
 🚀 (merged `cloud` PRs) links to the back-office cloud-rollout visibility page for the merge commit;
 the PR name itself always links to GitHub.
 Status refreshes in the background about every 60s (`env -u GITHUB_TOKEN gh api graphql`).
