@@ -37,13 +37,15 @@ fi
 
 GH=$(command -v gh || { [ -x /opt/homebrew/bin/gh ] && echo /opt/homebrew/bin/gh; } || { [ -x /usr/local/bin/gh ] && echo /usr/local/bin/gh; })
 
-F='... on PullRequest{number title state isDraft reviewDecision repository{name} mergeCommit{oid}
+F='... on PullRequest{number title state isDraft reviewDecision baseRefName repository{name} mergeCommit{oid}
    reviewRequests(first:20){nodes{asCodeOwner requestedReviewer{... on User{login} ... on Team{slug}}}}
    files(first:100){totalCount nodes{path}}
-   commits(last:1){nodes{commit{statusCheckRollup{state}}}}}'
+   commits(last:1){nodes{commit{statusCheckRollup{state contexts(first:100){nodes{__typename
+     ... on CheckRun{name status conclusion isRequired(pullRequestNumber:NUM)}
+     ... on StatusContext{context state isRequired(pullRequestNumber:NUM)}}}}}}}}'
 B='... on Blob{text}'
 q="{"
-for i in "${!urls[@]}"; do q+=" p$i:resource(url:\"${urls[$i]}\"){$F}"; done
+for i in "${!urls[@]}"; do q+=" p$i:resource(url:\"${urls[$i]}\"){${F//NUM/${urls[$i]##*/}}}"; done
 repos=$(printf '%s\n' "${urls[@]}" | cut -d/ -f4,5 | sort -u)
 j=0
 for r in $repos; do
@@ -88,11 +90,53 @@ if [ -n "$resp" ]; then
   printf '%s' "$owners_json" | jq -e 'type == "object"' >/dev/null 2>&1 || owners_json='{}'
 fi
 
+# Required checks per repo@base from rulesets. GitHub's rollup ignores required checks
+# that have not reported yet, so they must be listed explicitly. Cached for an hour.
+rules_json=$(jq -c '._rules // {}' "$CACHE" 2>/dev/null || echo '{}')
+if [ -n "$resp" ]; then
+  pairs=$(printf '%s' "$resp" | jq -r --argjson urls "$urls_json" '
+    range(0; $urls|length) as $i | .data["p\($i)"] | select(. != null)
+    | "\($urls[$i] | split("/")[3:5] | join("/"))@\(.baseRefName)"' | sort -u)
+  for key in $pairs; do
+    fetched=$(printf '%s' "$rules_json" | jq -r --arg k "$key" '.[$k].fetched // 0')
+    [ $(( now - fetched )) -lt 3600 ] && continue
+    ctx=$(perl -e 'alarm shift; exec @ARGV' 10 env -u GITHUB_TOKEN -u GH_TOKEN "$GH" api "repos/${key%@*}/rules/branches/${key#*@}" \
+          --jq '[.[] | select(.type == "required_status_checks") | .parameters.required_status_checks[].context] | unique' 2>/dev/null)
+    printf '%s' "$ctx" | jq -e 'type == "array"' >/dev/null 2>&1 || ctx=null
+    rules_json=$(printf '%s' "$rules_json" | jq -c --arg k "$key" --argjson c "$ctx" --argjson now "$now" \
+                 '.[$k] = {fetched: (if $c == null then 0 else $now end), contexts: $c}')
+  done
+fi
+
 tmp="$CACHE.tmp.$$"
 jq --argjson urls "$urls_json" --argjson now "$now" --arg err "$err" --arg resp "${resp:-null}" \
-   --argjson owners "$owners_json" '
+   --argjson owners "$owners_json" --argjson rules "$rules_json" '
+  def cstate:
+    if .__typename == "CheckRun" then
+      (if .status != "COMPLETED" then "pending"
+       elif (.conclusion | IN("SUCCESS", "NEUTRAL", "SKIPPED")) then "pass" else "fail" end)
+    else
+      (if .state == "SUCCESS" then "pass" elif (.state | IN("PENDING", "EXPECTED")) then "pending" else "fail" end)
+    end;
+  # Worst state over REQUIRED checks only; a required check with no run yet is pending.
+  def required_ci($p; $url):
+    ([$p.commits.nodes[0].commit.statusCheckRollup.contexts.nodes[]?
+      | {name: (.name // .context), s: cstate, req: (.isRequired // false)}]) as $ctx
+    | ($rules["\($url | split("/")[3:5] | join("/"))@\($p.baseRefName)"].contexts) as $ruled
+    | if $ruled == null and ([$ctx[] | select(.req)] | length) == 0 then
+        {ci: ($p.commits.nodes[0].commit.statusCheckRollup.state // null), ci_bad: null, ci_total: null}
+      else
+        ((($ruled // []) + [$ctx[] | select(.req) | .name]) | unique) as $req
+        | [$req[] as $n | [$ctx[] | select(.name == $n) | .s]
+           | if length == 0 then "pending" elif index("fail") then "fail"
+             elif index("pending") then "pending" else "pass" end] as $st
+        | {ci: (if ($req | length) == 0 then null elif ($st | index("fail")) then "FAILURE"
+                elif ($st | index("pending")) then "PENDING" else "SUCCESS" end),
+           ci_bad: ([$st[] | select(. != "pass")] | length), ci_total: ($req | length)}
+      end;
   ($resp | fromjson? // null) as $r
   | ._meta.attempt = $now
+  | ._rules = $rules
   | if $err != "" then ._meta.error = $err | ._meta.error_at = $now
     else del(._meta.error, ._meta.error_at)
       | reduce range(0; $urls|length) as $i (.;
@@ -103,6 +147,6 @@ jq --argjson urls "$urls_json" --argjson now "$now" --arg err "$err" --arg resp 
                     merge_sha: ($p.mergeCommit.oid // null),
                     owners: ($owners[$urls[$i]] // [$p.reviewRequests.nodes[]? | select(.asCodeOwner)
                              | .requestedReviewer
-                             | if .slug then .slug elif .login then "user:" + .login else empty end]),
-                    ci: ($p.commits.nodes[0].commit.statusCheckRollup.state // null)} end))
+                             | if .slug then .slug elif .login then "user:" + .login else empty end])}
+                   + required_ci($p; $urls[$i]) end))
     end' "$CACHE" > "$tmp" 2>/dev/null && mv -f "$tmp" "$CACHE" || rm -f "$tmp"

@@ -40,6 +40,7 @@ rows=$(jq -Rr --argjson now "$now" --arg cache "$cache" --rawfile emo "$emoji_ma
      ($p.review // "-"), ($p.ci // "-"), (if $p.fetched then $now - $p.fetched else -1 end),
      (if $p.missing then "1" else "0" end),
      ($p.merge_sha // "" | if test("^[0-9a-f]{40}$") then . else "-" end),
+     ($p.ci_bad // "-"),
      # Each owner: island emoji (or @short-name), linked to its GitHub team/user page.
      ([$p.owners[]? | clean | select(test("^(user:)?[A-Za-z0-9_.-]+$"))
        | (if startswith("user:") then ltrimstr("user:") else . end) as $id
@@ -58,7 +59,7 @@ link() {
 }
 
 out=""; stale_urls=(); unknown=0
-while IFS=$'\x1f' read -r url repo name state draft review ci age missing merge_sha owners; do
+while IFS=$'\x1f' read -r url repo name state draft review ci age missing merge_sha ci_bad owners; do
   { [ "$age" -lt 0 ] || [ "$age" -ge "$TTL" ]; } && stale_urls+=("$url")
   # Chip background = review state.
   chip=""; marks=""
@@ -81,6 +82,11 @@ while IFS=$'\x1f' read -r url repo name state draft review ci age missing merge_
       SUCCESS)          extras="🟢" ;;
       FAILURE|ERROR)    extras="🔴" ;;
       PENDING|EXPECTED) extras="🟡" ;;
+    esac
+    # Count of required checks not yet passed (absent when falling back to GitHub's rollup).
+    case "$ci:$ci_bad" in
+      SUCCESS:*|*:-|*:0) ;;
+      *) extras+="$ci_bad" ;;
     esac
     [ "$draft" != "true" ] && [ "$review" != "APPROVED" ] && [ "$owners" != "-" ] && extras+="${extras:+ }${owners}"
   fi
