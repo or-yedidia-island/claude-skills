@@ -37,12 +37,13 @@ fi
 
 GH=$(command -v gh || { [ -x /opt/homebrew/bin/gh ] && echo /opt/homebrew/bin/gh; } || { [ -x /usr/local/bin/gh ] && echo /usr/local/bin/gh; })
 
-F='... on PullRequest{number title state isDraft reviewDecision baseRefName repository{name} mergeCommit{oid}
+CTX='pageInfo{hasNextPage endCursor} nodes{__typename
+     ... on CheckRun{name status conclusion isRequired(pullRequestNumber:NUM)}
+     ... on StatusContext{context state isRequired(pullRequestNumber:NUM)}}'
+F="... on PullRequest{number title state isDraft reviewDecision baseRefName repository{name} mergeCommit{oid}
    reviewRequests(first:20){nodes{asCodeOwner requestedReviewer{... on User{login} ... on Team{slug}}}}
    files(first:100){totalCount nodes{path}}
-   commits(last:1){nodes{commit{statusCheckRollup{state contexts(first:100){nodes{__typename
-     ... on CheckRun{name status conclusion isRequired(pullRequestNumber:NUM)}
-     ... on StatusContext{context state isRequired(pullRequestNumber:NUM)}}}}}}}}'
+   commits(last:1){nodes{commit{statusCheckRollup{state contexts(first:100){$CTX}}}}}}"
 B='... on Blob{text}'
 q="{"
 for i in "${!urls[@]}"; do q+=" p$i:resource(url:\"${urls[$i]}\"){${F//NUM/${urls[$i]##*/}}}"; done
@@ -68,6 +69,21 @@ else
     resp=""
   fi
 fi
+
+# Big PRs have >100 checks; page the rest in, or required checks past 100 look missing.
+CP='.commits.nodes[0].commit.statusCheckRollup.contexts'
+for i in "${!urls[@]}"; do
+  [ -n "$resp" ] || break
+  for _ in 1 2 3 4 5; do
+    cursor=$(printf '%s' "$resp" | jq -r --arg p "p$i" ".data[\$p]$CP.pageInfo | select(.hasNextPage) | .endCursor")
+    [ -n "$cursor" ] || break
+    page=$(perl -e 'alarm shift; exec @ARGV' 15 env -u GITHUB_TOKEN -u GH_TOKEN "$GH" api graphql -f query="{x:resource(url:\"${urls[$i]}\"){... on PullRequest{
+             commits(last:1){nodes{commit{statusCheckRollup{contexts(first:100,after:\"$cursor\"){${CTX//NUM/${urls[$i]##*/}}}}}}}}}}" 2>/dev/null)
+    printf '%s' "$page" | jq -e ".data.x$CP.nodes" >/dev/null 2>&1 || break
+    resp=$(printf '%s' "$resp" | jq --argjson pg "$page" --arg p "p$i" \
+      ".data[\$p]$CP.nodes += \$pg.data.x$CP.nodes | .data[\$p]$CP.pageInfo = \$pg.data.x$CP.pageInfo")
+  done
+done
 
 urls_json=$(printf '%s\n' "${urls[@]}" | jq -R . | jq -s .)
 repos_json=$(printf '%s\n' $repos | jq -R . | jq -s .)
@@ -124,7 +140,8 @@ jq --argjson urls "$urls_json" --argjson now "$now" --arg err "$err" --arg resp 
       | {name: (.name // .context), s: cstate, req: (.isRequired // false)}]) as $ctx
     | ($rules["\($url | split("/")[3:5] | join("/"))@\($p.baseRefName)"].contexts) as $ruled
     | if $ruled == null and ([$ctx[] | select(.req)] | length) == 0 then
-        {ci: ($p.commits.nodes[0].commit.statusCheckRollup.state // null), ci_bad: null, ci_total: null}
+        {ci: ($p.commits.nodes[0].commit.statusCheckRollup.state // null),
+         ci_fail: null, ci_pending: null, ci_total: null}
       else
         ((($ruled // []) + [$ctx[] | select(.req) | .name]) | unique) as $req
         | [$req[] as $n | [$ctx[] | select(.name == $n) | .s]
@@ -132,7 +149,8 @@ jq --argjson urls "$urls_json" --argjson now "$now" --arg err "$err" --arg resp 
              elif index("pending") then "pending" else "pass" end] as $st
         | {ci: (if ($req | length) == 0 then null elif ($st | index("fail")) then "FAILURE"
                 elif ($st | index("pending")) then "PENDING" else "SUCCESS" end),
-           ci_bad: ([$st[] | select(. != "pass")] | length), ci_total: ($req | length)}
+           ci_fail: ([$st[] | select(. == "fail")] | length),
+           ci_pending: ([$st[] | select(. == "pending")] | length), ci_total: ($req | length)}
       end;
   ($resp | fromjson? // null) as $r
   | ._meta.attempt = $now
