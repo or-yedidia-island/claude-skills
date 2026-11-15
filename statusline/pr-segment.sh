@@ -40,13 +40,13 @@ rows=$(jq -Rr --argjson now "$now" --arg cache "$cache" --rawfile emo "$emoji_ma
      ($p.review // "-"), ($p.ci // "-"), (if $p.fetched then $now - $p.fetched else -1 end),
      (if $p.missing then "1" else "0" end),
      ($p.merge_sha // "" | if test("^[0-9a-f]{40}$") then . else "-" end),
-     # Each owner: island emoji + short team name, linked to its GitHub team/user page.
+     # Each owner: island emoji (or @short-name), linked to its GitHub team/user page.
      ([$p.owners[]? | clean | select(test("^(user:)?[A-Za-z0-9_.-]+$"))
        | (if startswith("user:") then ltrimstr("user:") else . end) as $id
        | (if startswith("user:") then "https://github.com/\($id)"
           else "https://github.com/orgs/\($m.org)/teams/\($id)" end) as $href
        | ($id | sub("^rnd-"; "") | sub("-island$"; "")) as $short
-       | (if $emoji[$id] then $emoji[$id] + $short else "@" + $short end)
+       | ($emoji[$id] // ("@" + $short))
        | if $osc8 == "0" then . else "\u001b]8;;\($href)\u001b\\\(.)\u001b]8;;\u001b\\" end]
       | if length > 3 then .[0:3] + ["+\(length - 3)"] else . end | join(" ") | if . == "" then "-" else . end)]
   | map(tostring) | join("\u001f")' "$reg" 2>/dev/null)
@@ -60,31 +60,40 @@ link() {
 out=""; stale_urls=(); unknown=0
 while IFS=$'\x1f' read -r url repo name state draft review ci age missing merge_sha owners; do
   { [ "$age" -lt 0 ] || [ "$age" -ge "$TTL" ]; } && stale_urls+=("$url")
-  marks=""
+  # Chip background = review state.
+  chip=""; marks=""
   if [ "$missing" = "1" ]; then marks="${GRAY}?${RESET}"
   elif [ "$state" = "-" ]; then marks="${GRAY}…${RESET}"; unknown=1
-  elif [ "$state" = "MERGED" ]; then marks="${MAGENTA}◆${RESET}"
-  elif [ "$state" = "CLOSED" ]; then marks="${GRAY}⊘${RESET}"
-  else
-    if [ "$draft" = "true" ]; then marks="${GRAY}✎${RESET}"
-    else case "$review" in
-      APPROVED)          marks="${GREEN}✓${RESET}" ;;
-      CHANGES_REQUESTED) marks="${RED}✗${RESET}" ;;
-      REVIEW_REQUIRED)   marks="${YELLOW}◌${RESET}" ;;
-      *)                 marks="${GRAY}◌${RESET}" ;;
-    esac; fi
-    case "$ci" in
-      SUCCESS)          marks+="${GREEN}●${RESET}" ;;
-      FAILURE|ERROR)    marks+="${RED}●${RESET}" ;;
-      PENDING|EXPECTED) marks+="${YELLOW}●${RESET}" ;;
+  elif [ "$state" = "MERGED" ]; then chip="$E[45;97m"
+  elif [ "$state" = "CLOSED" ]; then chip="$E[100;37;9m"
+  elif [ "$draft" = "true" ]; then chip="$E[100;97m"; name="✎ $name"
+  else case "$review" in
+      APPROVED)          chip="$E[42;30m" ;;
+      CHANGES_REQUESTED) chip="$E[41;97m" ;;
+      REVIEW_REQUIRED)   chip="$E[43;30m" ;;
+      *)                 chip="$E[46;30m" ;;
     esac
-    [ "$draft" != "true" ] && [ "$review" != "APPROVED" ] && [ "$owners" != "-" ] && marks+=" ${YELLOW}${owners}${RESET}"
+  fi
+  # Extras sit inside the chip, so they use emoji that keep their color on any background.
+  extras=""
+  if [ "$state" = "OPEN" ]; then
+    case "$ci" in
+      SUCCESS)          extras="🟢" ;;
+      FAILURE|ERROR)    extras="🔴" ;;
+      PENDING|EXPECTED) extras="🟡" ;;
+    esac
+    [ "$draft" != "true" ] && [ "$review" != "APPROVED" ] && [ "$owners" != "-" ] && extras+="${extras:+ }${owners}"
   fi
   if [ "$state" = "MERGED" ] && [ "$merge_sha" != "-" ] && [[ "$ROLLOUT_REPOS" == *" $repo "* ]]; then
-    marks+=" $(link "$ROLLOUT_URL$merge_sha" "🚀")"
+    extras+="${extras:+ }$(link "$ROLLOUT_URL$merge_sha" "🚀")"
   fi
-  item=$(link "$url" "${GRAY}${repo}${RESET} ${WHITE}${name}${RESET}")
-  out="${out:+$out${GRAY} · ${RESET}}${item} ${marks}"
+  if [ -n "$chip" ]; then
+    # The chip's SGR stays active across the links, so one background spans the whole item.
+    item="$(link "$url" "${chip} ${repo} $E[1m${name}$E[22m")${extras:+ $extras} ${RESET}"
+  else
+    item="$(link "$url" "${GRAY}${repo}${RESET} ${WHITE}${name}${RESET}") ${marks}"
+  fi
+  out="${out:+$out  }${item}"
 done <<< "$rows"
 
 # Flag a failing refresh (no auth, offline) so cached marks aren't trusted blindly.

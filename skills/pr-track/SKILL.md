@@ -24,14 +24,16 @@ task or Or already named it, reuse that name; if unsure, pick a short one and me
 
 **When to add/remove without being asked:** add PRs this session opens or is actively driving
 (including ones created outside `gh pr create`, e.g. pushed via another tool or handed over by
-Or). Remove a PR when Or says it's no longer relevant. Merged/closed PRs stay visible (◆ / ⊘)
-until removed.
+Or). Remove a PR when Or says it's no longer relevant. Merged/closed PRs stay visible (magenta /
+struck-through chip) until removed.
 
-Icons: review ✓ approved · ✗ changes requested · ◌ review required (yellow) / none (gray) ·
-✎ draft · ◆ merged · ⊘ closed. CI dot: green pass · red fail · yellow pending.
-Pending code owners (open, non-draft, not yet approved) follow the icons as island emoji + short
-team name, e.g. `👤admin-infra` (`@name` when the team has no emoji; max 3, then `+N`). Each links
-to its GitHub team page. Emoji map: `statusline/code-owner-emojis.tsv` (Confluence RD "Islands").
-🚀 (merged `cloud` PRs) links to the back-office cloud-rollout visibility page for the merge commit;
-the PR name itself always links to GitHub.
-Status refreshes in the background about every 60s (`env -u GITHUB_TOKEN gh api graphql`).
+Each PR is a colored chip; the background is the review state: yellow = review required ·
+green = approved · red = changes requested · cyan = no review needed · gray `✎` = draft ·
+magenta = merged · gray struck-through = closed. Inside the chip (open PRs): CI 🟢 pass · 🔴 fail ·
+🟡 running, then pending code owners as island emoji (`@name` if none; max 3, then `+N`), each
+linked to its GitHub team page. Only owners of a file in the current diff are shown (stale
+GitHub requests are dropped), and none once approved. Emoji map: `statusline/code-owner-emojis.tsv`
+(Confluence RD "Islands"). 🚀 (merged `cloud` PRs) opens the back-office cloud-rollout visibility
+page for the merge commit; the repo + label always link to the PR on GitHub.
+Status refreshes in the background about every 60s (`env -u GITHUB_TOKEN gh api graphql`); the
+status line itself redraws every 15s (`statusLine.refreshInterval`).
