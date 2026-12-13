@@ -41,6 +41,7 @@ rows=$(jq -Rr --argjson now "$now" --arg cache "$cache" --rawfile emo "$emoji_ma
      (if $p.missing then "1" else "0" end),
      ($p.merge_sha // "" | if test("^[0-9a-f]{40}$") then . else "-" end),
      (if $p.ci_fail == null then "-" else "\($p.ci_fail)/\($p.ci_pending)" end),
+     "\($p.threads_human // 0)/\($p.threads_bot // 0)",
      # Each owner: island emoji (or @short-name), linked to its GitHub team/user page.
      ([$p.owners[]? | clean | select(test("^(user:)?[A-Za-z0-9_.-]+$"))
        | (if startswith("user:") then ltrimstr("user:") else . end) as $id
@@ -59,7 +60,7 @@ link() {
 }
 
 out=""; stale_urls=(); unknown=0
-while IFS=$'\x1f' read -r url repo name state draft review ci age missing merge_sha ci_counts owners; do
+while IFS=$'\x1f' read -r url repo name state draft review ci age missing merge_sha ci_counts threads owners; do
   { [ "$age" -lt 0 ] || [ "$age" -ge "$TTL" ]; } && stale_urls+=("$url")
   # Chip background = review state.
   chip=""; marks=""
@@ -91,6 +92,10 @@ while IFS=$'\x1f' read -r url repo name state draft review ci age missing merge_
         PENDING|EXPECTED) extras="🟡" ;;
       esac
     fi
+    # Unresolved review threads: 💬 opened by people, 🤖 by bots.
+    t_human=${threads%/*}; t_bot=${threads#*/}
+    [ "$t_human" -gt 0 ] 2>/dev/null && extras+="${extras:+ }💬$t_human"
+    [ "$t_bot" -gt 0 ] 2>/dev/null && extras+="${extras:+ }🤖$t_bot"
     [ "$draft" != "true" ] && [ "$review" != "APPROVED" ] && [ "$owners" != "-" ] && extras+="${extras:+ }${owners}"
   fi
   if [ "$state" = "MERGED" ] && [ "$merge_sha" != "-" ] && [[ "$ROLLOUT_REPOS" == *" $repo "* ]]; then

@@ -43,6 +43,7 @@ CTX='pageInfo{hasNextPage endCursor} nodes{__typename
 F="... on PullRequest{number title state isDraft reviewDecision baseRefName repository{name} mergeCommit{oid}
    reviewRequests(first:20){nodes{asCodeOwner requestedReviewer{... on User{login} ... on Team{slug}}}}
    files(first:100){totalCount nodes{path}}
+   reviewThreads(first:100){nodes{isResolved comments(first:1){nodes{author{__typename login}}}}}
    commits(last:1){nodes{commit{statusCheckRollup{state contexts(first:100){$CTX}}}}}}"
 B='... on Blob{text}'
 q="{"
@@ -152,6 +153,11 @@ jq --argjson urls "$urls_json" --argjson now "$now" --arg err "$err" --arg resp 
            ci_fail: ([$st[] | select(. == "fail")] | length),
            ci_pending: ([$st[] | select(. == "pending")] | length), ci_total: ($req | length)}
       end;
+  # Unresolved review threads, split by who opened them (bots: cursor[bot], claude[bot], ...).
+  def threads($p):
+    [$p.reviewThreads.nodes[]? | select(.isResolved | not) | .comments.nodes[0].author
+     | (.__typename == "Bot" or ((.login // "") | endswith("[bot]")))] as $t
+    | {threads_human: ([$t[] | select(. | not)] | length), threads_bot: ([$t[] | select(.)] | length)};
   ($resp | fromjson? // null) as $r
   | ._meta.attempt = $now
   | ._rules = $rules
@@ -166,5 +172,5 @@ jq --argjson urls "$urls_json" --argjson now "$now" --arg err "$err" --arg resp 
                     owners: ($owners[$urls[$i]] // [$p.reviewRequests.nodes[]? | select(.asCodeOwner)
                              | .requestedReviewer
                              | if .slug then .slug elif .login then "user:" + .login else empty end])}
-                   + required_ci($p; $urls[$i]) end))
+                   + required_ci($p; $urls[$i]) + threads($p) end))
     end' "$CACHE" > "$tmp" 2>/dev/null && mv -f "$tmp" "$CACHE" || rm -f "$tmp"

@@ -31,7 +31,8 @@ Each PR is a colored chip; the background is the review state: yellow = review r
 green = approved · red = changes requested · cyan = no review needed · gray `✎` = draft ·
 magenta = merged · gray struck-through = closed. Inside the chip (open PRs): CI over REQUIRED checks only
 (repo rulesets + `isRequired`; not-yet-reported required checks count as pending): 🟢 all passed ·
-🔴N = N required checks failed · 🟡N = N still pending (both can show). Then pending code owners as island emoji (`@name` if none; max 3, then `+N`), each
+🔴N = N required checks failed · 🟡N = N still pending (both can show). Then unresolved
+review threads: 💬N opened by people · 🤖N opened by bots (cursor[bot], claude[bot], …). Then pending code owners as island emoji (`@name` if none; max 3, then `+N`), each
 linked to its GitHub team page. Only owners of a file in the current diff are shown (stale
 GitHub requests are dropped), and none once approved. Emoji map: `statusline/code-owner-emojis.tsv`
 (Confluence RD "Islands"). 🚀 (merged `cloud` PRs) opens the back-office cloud-rollout visibility
