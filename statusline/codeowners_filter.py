@@ -25,7 +25,9 @@ def pattern_regex(pat):
             out, i = out + "[^/]", i + 1
         else:
             out, i = out + re.escape(pat[i]), i + 1
-    return re.compile(("^" if anchored else "^(?:.*/)?") + out + "(?:/.*)?$")
+    # `dir/*` matches direct children only; anything else also covers paths below it.
+    tail = "$" if pat.endswith("/*") else "(?:/.*)?$"
+    return re.compile(("^" if anchored else "^(?:.*/)?") + out + tail)
 
 
 def parse_rules(text):
@@ -41,10 +43,7 @@ def parse_rules(text):
                 ids.add(o.split("/", 1)[1].lower())
             elif o.startswith("@"):
                 ids.add("user:" + o[1:].lower())
-        try:
-            rules.append((pattern_regex(pat), ids))
-        except re.error:
-            continue
+        rules.append((pattern_regex(pat), ids))
     return rules
 
 

@@ -10,30 +10,32 @@ reg="$PR_STATE_DIR/sessions/$session.tsv"
 CACHE="$PR_STATE_DIR/cache.json"
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 TTL=60
+# Merged/closed PRs barely change; refetch them hourly.
+DONE_TTL=3600
 # Merged PRs in these repos get a 🚀 button to the back-office rollout page for their merge commit.
 ROLLOUT_REPOS=" cloud "
 ROLLOUT_URL="https://backoffice.internal.island.io/utilities/cloud-rollout/visibility?commitHash="
 
 E=$'\e'
-RESET="$E[0m"; GRAY="$E[90m"; WHITE="$E[37m"; GREEN="$E[32m"; YELLOW="$E[33m"; RED="$E[31m"; MAGENTA="$E[35m"
+RESET="$E[0m"; GRAY="$E[90m"; WHITE="$E[37m"
 
 now=$(date +%s)
-cache='{}'
-[ -s "$CACHE" ] && cache=$(cat "$CACHE" 2>/dev/null)
+# Unreadable cache renders as unknown (…), which still kicks a refresh that rewrites it.
+{ [ -s "$CACHE" ] && jq -e . "$CACHE" >/dev/null 2>&1; } || CACHE=/dev/null
 
-# One row per tracked PR: url, repo, display name, state, draft, review, ci, age.
+# One row per tracked PR; fields in the order of the `read` below.
 emoji_map="$HERE/code-owner-emojis.tsv"
 [ -r "$emoji_map" ] || emoji_map=/dev/null
-rows=$(jq -Rr --argjson now "$now" --arg cache "$cache" --rawfile emo "$emoji_map" \
+rows=$(jq -Rr --argjson now "$now" --slurpfile cache "$CACHE" --rawfile emo "$emoji_map" \
           --arg osc8 "${STATUSLINE_PR_OSC8:-1}" '
-  ($cache | fromjson? // {}) as $c
+  ($cache[0] // {}) as $c
   | ($emo | split("\n") | map(select(startswith("#") | not) | split("\t") | select(length == 2)
       | {(.[0]): .[1]}) | add // {}) as $emoji
   | split("\t") | select(.[0] != "") | .[0] as $u | (.[1] // "") as $label
   | ($c[$u] // {}) as $p
   | ($u | capture("github\\.com/(?<org>[^/]+)/(?<repo>[^/]+)/pull/(?<n>[0-9]+)")) as $m
   | def clean: gsub("[[:cntrl:]]"; "");
-    (if $label != "" then $label
+    (if $label != "" then ($label | if length > 20 then .[0:19] + "…" else . end)
      elif ($p.title // "") != "" then ($p.title | if length > 24 then .[0:23] + "…" else . end)
      else "" end | clean | if . == "" then "#" + $m.n else . end) as $name
   | [$u, $m.repo, $name, ($p.state // "-"), ($p.draft // false | tostring),
@@ -52,6 +54,7 @@ rows=$(jq -Rr --argjson now "$now" --arg cache "$cache" --rawfile emo "$emoji_ma
        | if $osc8 == "0" then . else "\u001b]8;;\($href)\u001b\\\(.)\u001b]8;;\u001b\\" end]
       | if length > 3 then .[0:3] + ["+\(length - 3)"] else . end | join(" ") | if . == "" then "-" else . end)]
   | map(tostring) | join("\u001f")' "$reg" 2>/dev/null)
+err_at=$(jq -r '._meta.error_at // 0' "$CACHE" 2>/dev/null)
 [ -n "$rows" ] || exit 0
 
 link() {
@@ -61,7 +64,8 @@ link() {
 
 out=""; stale_urls=(); unknown=0
 while IFS=$'\x1f' read -r url repo name state draft review ci age missing merge_sha ci_counts threads owners; do
-  { [ "$age" -lt 0 ] || [ "$age" -ge "$TTL" ]; } && stale_urls+=("$url")
+  ttl=$TTL; case "$state" in MERGED|CLOSED) ttl=$DONE_TTL ;; esac
+  { [ "$age" -lt 0 ] || [ "$age" -ge "$ttl" ]; } && stale_urls+=("$url")
   # Chip background = review state.
   chip=""; marks=""
   if [ "$missing" = "1" ]; then marks="${GRAY}?${RESET}"
@@ -111,9 +115,9 @@ while IFS=$'\x1f' read -r url repo name state draft review ci age missing merge_
 done <<< "$rows"
 
 # Flag a failing refresh (no auth, offline) so cached marks aren't trusted blindly.
-err_at=$(printf '%s' "$cache" | jq -r '._meta.error_at // 0' 2>/dev/null)
-[ "${err_at:-0}" -gt 0 ] && [ "$unknown" -eq 0 ] && out+=" ${GRAY}(stale)${RESET}"
-[ "${err_at:-0}" -gt 0 ] && [ "$unknown" -eq 1 ] && out+=" ${GRAY}(gh unavailable)${RESET}"
+if [ "${err_at:-0}" -gt 0 ]; then
+  if [ "$unknown" -eq 1 ]; then out+=" ${GRAY}(gh unavailable)${RESET}"; else out+=" ${GRAY}(stale)${RESET}"; fi
+fi
 
 if [ "${#stale_urls[@]}" -gt 0 ]; then
   nohup bash "$HERE/pr-refresh.sh" "${stale_urls[@]}" >/dev/null 2>&1 &

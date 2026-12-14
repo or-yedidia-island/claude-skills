@@ -35,7 +35,7 @@ touch "$reg"
 # owner/repo#N or a github PR URL (any /files, /checks... suffix) -> canonical URL
 normalize() {
   local r="$1"
-  if [[ "$r" =~ ^https?://github\.com/([^/]+)/([^/]+)/pull/([0-9]+) ]]; then
+  if [[ "$r" =~ ^https?://github\.com/([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+)/pull/([0-9]+) ]]; then
     echo "https://github.com/${BASH_REMATCH[1]}/${BASH_REMATCH[2]}/pull/${BASH_REMATCH[3]}"
   elif [[ "$r" =~ ^([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+)#([0-9]+)$ ]]; then
     echo "https://github.com/${BASH_REMATCH[1]}/${BASH_REMATCH[2]}/pull/${BASH_REMATCH[3]}"
@@ -56,15 +56,17 @@ resolve() {
 # Rewrite the registry atomically via a filter on stdin->stdout.
 rewrite() { local tmp="$reg.tmp.$$"; "$@" < "$reg" > "$tmp" && mv -f "$tmp" "$reg"; }
 
+set_label() { rewrite awk -F'\t' -v OFS='\t' -v u="$1" -v l="$2" '$1==u{$2=l}1'; }
+
 kick_refresh() { nohup bash "$HERE/pr-refresh.sh" --force $(cut -f1 "$reg") >/dev/null 2>&1 & }
 
 case "$cmd" in
   add)
-    url=$(normalize "$1") || true
+    url=$(normalize "$1")
     [ -n "$url" ] || die "not a PR URL or owner/repo#N: $1"
     shift; label="$*"; label="${label//	/ }"
     if grep -q -F "$url	" "$reg"; then
-      [ -n "$label" ] && rewrite awk -F'\t' -v OFS='\t' -v u="$url" -v l="$label" '$1==u{$2=l}1'
+      [ -n "$label" ] && set_label "$url" "$label"
     else
       printf '%s\t%s\n' "$url" "$label" >> "$reg"
     fi
@@ -74,7 +76,7 @@ case "$cmd" in
   label)
     url=$(resolve "$1"); [ -n "$url" ] || die "no unique tracked PR matches: $1"
     shift; label="$*"; label="${label//	/ }"
-    rewrite awk -F'\t' -v OFS='\t' -v u="$url" -v l="$label" '$1==u{$2=l}1'
+    set_label "$url" "$label"
     echo "labeled $url \"$label\""
     ;;
   rm)
