@@ -9,7 +9,8 @@ description: Pull the unresolved review comments (teammates, cursor[bot], claude
 
 Usually you already know the PR from the conversation; use it. Otherwise parse the URL
 Or gave, or take the current branch's PR (`gh pr view --json number -q .number`). No PR →
-tell Or and stop.
+tell Or and stop. If the current branch isn't the PR's head
+(`gh pr view "$PR" --json headRefName -q .headRefName`), tell Or and stop.
 
 ```bash
 PR=<number>; REPO="$(gh repo view --json nameWithOwner --jq .nameWithOwner)"
@@ -51,8 +52,9 @@ Such a review may also put items on lines outside the diff into its body as
 ## 4. Post
 
 After triage, ask Or with `AskUserQuestion`: post all / pick which / don't post.
-comments-triage already pushed the fixes, so "fixed" replies are true on GitHub. A fix it
-didn't push (validation failed) gets no "fixed" reply.
+comments-triage pushes its fixes, but post "fixed" replies only if they're on GitHub:
+`gh pr view "$PR" --json headRefOid -q .headRefOid` equals `git rev-parse HEAD` and triage
+reported nothing unpushed. Otherwise say which fixes aren't pushed and skip their replies.
 
 For each approved reply, reply in the thread (not a PR-level comment), then resolve it:
 

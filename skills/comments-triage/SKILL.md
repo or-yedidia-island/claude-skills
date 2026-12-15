@@ -13,8 +13,8 @@ Also know the **source**:
 - `predicted` (from pr-preflight): nobody has posted these yet.
 - `pr` (from pr-comments): real comments on an open PR.
 
-Never post anything; the caller handles posting. Fixes get committed and pushed without
-asking (§3).
+Never post anything; the caller handles posting. Fixes get committed, and pushed when the
+branch has an open PR, without asking (§3).
 
 ## 1. Verify
 
@@ -28,8 +28,8 @@ Always read the code around each comment before judging it; never guess what it 
 
 ## 2. Buckets
 
-**TRIVIAL**: needs no input from Or: about one line, or a verified bug with one obvious fix.
-Doesn't change the plan, adds no complexity (no new state, branch, abstraction, or file).
+**TRIVIAL**: needs no input from Or. About one line, or a verified bug with one obvious fix
+(a small guard is fine). Doesn't change the plan or add new state, abstraction, or file.
 
 **HARD**: the fix is non-trivial, changes the plan, or exposes a hole in it.
 
@@ -40,15 +40,20 @@ Uncertain whether something is TRIVIAL or HARD → it's HARD.
 
 ## 3. Act
 
-- TRIVIAL: apply the fix now. Check imports and references still hold.
+First note which files already have uncommitted changes (`git status --porcelain`).
+
+- TRIVIAL: apply the fix now. Check imports and references still hold. Validate it (tests/lint
+  for the touched code); fails → undo it and treat it as HARD.
 - HARD: don't fix it yet. Ask Or about each one separately with `AskUserQuestion`:
   file:line, the comment, trigger → outcome, then 2–3 fix options with the recommended one
   first (always include "Skip, defend it"). Apply what Or picks.
 - DEFEND: one-line reason each.
-- Push: once the fixes are in, validate them (tests/lint for the touched code), then one
-  chain: `git add <touched files> && git commit -m "..." && git push`. Branch has no
-  upstream yet (preflight before the PR) → commit only. Validation fails → don't push;
-  that item becomes HARD. Never force-push.
+- Commit: once HARD items are settled, one chain:
+  `git add <touched files> && git commit -m "..."` (no AI attribution). Leave out files
+  that had uncommitted changes before triage; their fixes stay uncommitted.
+- Push: only if the current branch is an open PR's head (`gh pr view --json headRefName`
+  matches `git branch --show-current`): `git push origin HEAD`. Rejected → don't pull,
+  rebase or force-push; report it unpushed.
 
 ## 4. Replies
 
@@ -81,4 +86,4 @@ Rules for every reply:
 ```
 
 Show each reply in its own ```` ```text ```` block so Or can copy it. Keep it terse. Name the
-pushed commit. Hand the caller the list of {thread ref, reply} pairs.
+fix commit and whether it was pushed (or why not). Hand the caller the list of {thread ref, reply} pairs.
