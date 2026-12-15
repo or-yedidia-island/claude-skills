@@ -51,8 +51,8 @@ Such a review may also put items on lines outside the diff into its body as
 ## 4. Post
 
 After triage, ask Or with `AskUserQuestion`: post all / pick which / don't post.
-"fixed" replies must be true on GitHub, so if fixes aren't pushed yet, say so and post only
-once Or has pushed (or confirms).
+comments-triage already pushed the fixes, so "fixed" replies are true on GitHub. A fix it
+didn't push (validation failed) gets no "fixed" reply.
 
 For each approved reply, reply in the thread (not a PR-level comment), then resolve it:
 
@@ -97,4 +97,4 @@ No predictions file → still do steps 3–4 against the lenses. In the recap, a
 |---|------|---------|--------|
 | 1 | `path:line` | brief summary | Fixed / Defended / Skipped, posted ✓ |
 
-Mention that fixes are uncommitted if there are any.
+Mention the pushed fix commit, and any fix left unpushed.

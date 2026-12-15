@@ -226,6 +226,13 @@ Do NOT:
 - Assume permission from previous reruns
 - Rerun "just to be safe"
 
+# Pushing Fixes
+
+Unlike reruns, a CI fix on the user's own PR needs no permission once it's validated
+locally (the failing task passes, e.g. `test:standalone`, lint, typecheck). Commit and push
+it in one chain: `git add <files> && git commit -m "..." && git push`. Ask first if it
+can't be validated locally, changes the plan, or the PR isn't the user's. Never force-push.
+
 # Waiting for Jobs (Agentic Mode)
 
 Use wait functions to complete the CI feedback loop:
