@@ -85,7 +85,8 @@ line to its report listing reviewers that found nothing.
    SHA at the top.
 2. **False positives.** Triage items defended because the finding is *wrong* (trigger not
    reachable, the helper it suggests doesn't exist or doesn't fit, behavior is intended) —
-   not nitpicks we merely chose to skip — are candidates for Known false positives. If
-   there are any, ask Or with `AskUserQuestion` (multiSelect, one option per candidate,
-   the generic one-line entry as its label/description; 4 options max, so batch) which to record. Append the picked
-   ones to `lenses.md` → Known false positives and log one line in `learnings.md`.
+   not nitpicks we merely chose to skip — are candidates for Known false positives. Don't
+   ask Or; decide yourself. Record the ones generic enough to recur on other PRs (write
+   each as a generic one-line entry); skip one-offs tied to this PR's facts. Append them to
+   `lenses.md` → Known false positives, log one line in `learnings.md`, and list what you
+   recorded in the report.
