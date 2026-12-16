@@ -10,7 +10,8 @@ Teammates point their Claude at Or's PRs with the prompts/skills in `roster/`; c
 and claude[bot] also review. Their comments are mostly nitpicks, some real bugs, never about the
 plan. `lenses.md` holds the patterns they actually post.
 
-Never post to GitHub. Never commit or push.
+Never post to GitHub. comments-triage commits its fixes, and pushes them only when the
+branch already has an open PR.
 
 ## 0. Scope
 

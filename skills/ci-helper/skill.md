@@ -226,6 +226,16 @@ Do NOT:
 - Assume permission from previous reruns
 - Rerun "just to be safe"
 
+# Pushing Fixes
+
+Unlike reruns, a CI fix on the user's own PR (author = `gh api user -q .login`) needs no
+permission when: it's validated locally (the failing task passes, e.g. `test:standalone`,
+lint, typecheck), the checked-out branch is the PR's head (`gh pr view <n> --json
+headRefName`), and the touched files had no uncommitted changes. Then commit and push in one
+chain: `git add <files> && git commit -m "..." && git push origin HEAD`. Otherwise, or if
+the fix goes beyond the failing task (behavior change, a test deleted or skipped), ask
+first. Never force-push.
+
 # Waiting for Jobs (Agentic Mode)
 
 Use wait functions to complete the CI feedback loop:
