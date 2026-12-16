@@ -85,13 +85,11 @@ change log.
    or a fact only this PR has), draft one generic row for Lens B (bug) or Lens C (nitpick),
    with this comment as the real example `(repo#PR)`. Skip ones an existing row already
    covers; that's a reviewer miss, not a lens gap.
-4. Ask Or with `AskUserQuestion` (multiSelect, one option per drafted row, 4 per
-   question) which to add.
-   Append the picked rows to their table, and one line to `learnings.md`:
-   `YYYY-MM-DD repo#PR - <rows added>`.
+4. Don't ask Or; decide yourself. Append the drafted rows to their table, and one line to
+   `learnings.md`: `YYYY-MM-DD repo#PR - <rows added>`.
 
 No predictions file → still do steps 3–4 against the lenses. In the recap, add one line:
-"preflight predicted X of Y comments" (or "preflight didn't run").
+"preflight predicted X of Y comments" (or "preflight didn't run"), and list the rows added.
 
 ## 6. Recap
 
