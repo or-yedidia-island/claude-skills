@@ -9,3 +9,6 @@
 !statusline/
 !statusline/**
 .DS_Store
+
+# Private per-skill facts (internal identifiers) stay local
+skills/**/*.local.md
